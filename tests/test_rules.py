@@ -1,6 +1,6 @@
 import unittest
 
-from rules import is_prime, should_change_color
+from rules import is_prime, should_change_color, winner
 
 
 class TestIsPrime(unittest.TestCase):
@@ -34,6 +34,15 @@ class TestShouldChangeColor(unittest.TestCase):
         for count in range(-3, 50):
             with self.subTest(count=count):
                 self.assertEqual(should_change_color(count), is_prime(count))
+
+
+class TestWinner(unittest.TestCase):
+    def test_highest_score_wins(self):
+        self.assertEqual(winner([3, 7]), 1)
+        self.assertEqual(winner([9, 2]), 0)
+
+    def test_tie_has_no_winner(self):
+        self.assertIsNone(winner([4, 4]))
 
 
 if __name__ == "__main__":

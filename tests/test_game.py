@@ -1,6 +1,6 @@
 import unittest
 
-from game import DOWN, LEFT, RIGHT, Game
+from game import DOWN, END_ALL_OUT, END_NO_DOTS, LEFT, RIGHT, Game
 
 
 class TestGame(unittest.TestCase):
@@ -46,7 +46,7 @@ class TestGame(unittest.TestCase):
         game.set_direction(0, RIGHT)
         game.step()  # frame 1: ghost does not move
         self.assertTrue(game.over)
-        self.assertFalse(game.won)
+        self.assertEqual(game.end_reason, END_ALL_OUT)
 
     def test_swapping_tiles_with_ghost_ends_game(self):
         game = Game(["####", "#1G#", "####"], ghost_move_every=1)
@@ -55,14 +55,14 @@ class TestGame(unittest.TestCase):
         self.assertEqual(game.players[0].pos, (1, 2))
         self.assertEqual(game.ghosts[0].pos, (1, 1))
         self.assertTrue(game.over)
-        self.assertFalse(game.won)
+        self.assertEqual(game.end_reason, END_ALL_OUT)
 
     def test_win_when_no_dots_left(self):
         game = Game(["####", "#1.#", "####"])
         game.set_direction(0, RIGHT)
         game.step()
         self.assertTrue(game.over)
-        self.assertTrue(game.won)
+        self.assertEqual(game.end_reason, END_NO_DOTS)
 
     def test_ghosts_are_slower_than_pacman(self):
         game = Game(seed=1)
@@ -158,13 +158,86 @@ class TestTwoPlayers(unittest.TestCase):
         self.assertEqual(game.players[1].pos, (1, 2))
         self.assertFalse(game.over)
 
-    def test_ghost_hitting_player_two_ends_game(self):
-        game = Game(["#######", "#1#2.G#", "#######"])
+    def test_ghost_hitting_player_two_only_disqualifies_player_two(self):
+        game = Game(["########", "#1.#2.G#", "########"])
         game.set_direction(1, RIGHT)
-        game.ghosts[0].pos = (1, 4)
+        game.ghosts[0].pos = (1, 5)
+        game.step()
+        self.assertTrue(game.players[1].out)
+        self.assertFalse(game.players[0].out)
+        self.assertFalse(game.over)
+
+
+# Player 1 runs into the ghost on the first frame; player 2 has its own corridor.
+ELIMINATION = ["#######", "#1G...#", "#######", "#2....#", "#######"]
+
+
+class TestElimination(unittest.TestCase):
+    def _game_with_player_one_out(self):
+        game = Game(ELIMINATION)
+        game.set_direction(0, RIGHT)
+        game.set_direction(1, RIGHT)
+        game.step()
+        self.assertTrue(game.players[0].out)
+        return game
+
+    def test_player_one_out_does_not_stop_player_two(self):
+        game = self._game_with_player_one_out()
+        game.step()
+        self.assertFalse(game.players[1].out)
+        self.assertEqual(game.players[1].pos, (3, 3))
+        self.assertEqual(game.players[1].dots_eaten, 2)
+        self.assertFalse(game.over)
+
+    def test_out_player_does_not_move_or_eat(self):
+        game = self._game_with_player_one_out()
+        game.players[0].pos = (1, 3)  # standing on a dot
+        game.set_direction(0, LEFT)
+        for _ in range(3):
+            game.step()
+        self.assertEqual(game.players[0].pos, (1, 3))
+        self.assertEqual(game.players[0].dots_eaten, 0)
+        self.assertIn((1, 3), game.dots)
+        self.assertIsNone(game.players[0].next_direction)
+
+    def test_ghost_on_out_player_tile_changes_nothing(self):
+        game = self._game_with_player_one_out()
+        game.ghosts[0].pos = game.players[0].pos
+        game.step()
+        self.assertTrue(game.players[0].out)
+        self.assertFalse(game.players[1].out)
+        self.assertFalse(game.over)
+
+    def test_game_ends_when_second_player_is_out(self):
+        game = self._game_with_player_one_out()
+        game.ghost_move_every = 1000  # keep the ghost still
+        game.ghosts[0].pos = (3, 3)  # next tile of player 2
+        game.step()
+        self.assertTrue(game.players[1].out)
+        self.assertTrue(game.over)
+        self.assertEqual(game.end_reason, END_ALL_OUT)
+
+    def test_game_ends_when_dots_run_out_after_a_player_is_out(self):
+        game = Game(["######", "#1G###", "######", "#2..##", "######"])
+        game.set_direction(0, RIGHT)
+        game.set_direction(1, RIGHT)
+        game.step()
+        self.assertTrue(game.players[0].out)
+        self.assertFalse(game.over)
         game.step()
         self.assertTrue(game.over)
-        self.assertFalse(game.won)
+        self.assertEqual(game.end_reason, END_NO_DOTS)
+        self.assertEqual(game.winner, 1)
+
+    def test_both_hit_in_same_frame_ends_game(self):
+        game = Game(["#####", "#1G2#", "#####"])
+        game.set_direction(0, RIGHT)
+        game.set_direction(1, LEFT)
+        game.step()
+        self.assertTrue(all(p.out for p in game.players))
+        self.assertTrue(game.over)
+        self.assertEqual(game.end_reason, END_ALL_OUT)
+        self.assertIsNone(game.winner)
 
 
 if __name__ == "__main__":

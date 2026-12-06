@@ -2,7 +2,7 @@
 
 import random
 
-from rules import PACMAN_COLORS, PLAYER_START_COLORS, should_change_color
+from rules import PACMAN_COLORS, PLAYER_START_COLORS, should_change_color, winner
 
 # Legend: '#' wall, '.' dot, '1'/'2' player starts, 'G' ghost start (no dots on start tiles).
 MAZE = [
@@ -36,6 +36,9 @@ LEFT = (0, -1)
 RIGHT = (0, 1)
 DIRECTIONS = (UP, DOWN, LEFT, RIGHT)
 
+END_ALL_OUT = "All players out"
+END_NO_DOTS = "All dots eaten"
+
 
 def _add(pos, direction):
     return (pos[0] + direction[0], pos[1] + direction[1])
@@ -52,6 +55,7 @@ class Player:
         self.next_direction = None
         self.dots_eaten = 0
         self.color_index = PACMAN_COLORS.index(color)
+        self.out = False
 
     @property
     def color(self):
@@ -97,7 +101,7 @@ class Game:
         self.ghost_move_every = ghost_move_every
         self.rng = random.Random(seed)
         self.over = False
-        self.won = False
+        self.end_reason = None
 
     def is_open(self, pos):
         r, c = pos
@@ -105,7 +109,18 @@ class Game:
 
     def set_direction(self, player_index, direction):
         """Request a direction; it is applied as soon as it is not blocked."""
-        self.players[player_index].next_direction = direction
+        player = self.players[player_index]
+        if not player.out:
+            player.next_direction = direction
+
+    @property
+    def active_players(self):
+        return [p for p in self.players if not p.out]
+
+    @property
+    def winner(self):
+        """Index of the player with the most dots, or None on a tie."""
+        return winner([p.dots_eaten for p in self.players])
 
     def step(self):
         """Advance the game by one frame."""
@@ -113,11 +128,12 @@ class Game:
             return
         self.frame += 1
 
-        old_players = [p.pos for p in self.players]
-        for player in self.players:
+        active = self.active_players
+        old_players = [p.pos for p in active]
+        for player in active:
             self._move_player(player)
         # Dots are awarded in player order, so on a tie player 1 gets the dot.
-        for player in self.players:
+        for player in active:
             if player.pos in self.dots:
                 self.dots.remove(player.pos)
                 player.eat_dot()
@@ -127,14 +143,17 @@ class Game:
             for ghost in self.ghosts:
                 self._move_ghost(ghost)
 
-        if self._collided(old_players, old_ghosts):
-            self.over = True
-            self.won = False
-            return
+        for player, old_pos in zip(active, old_players):
+            if self._caught(player, old_pos, old_ghosts):
+                player.out = True
 
-        if not self.dots:
+        # If the last players are caught in the frame that empties the maze, report the catch.
+        if not self.active_players:
             self.over = True
-            self.won = True
+            self.end_reason = END_ALL_OUT
+        elif not self.dots:
+            self.over = True
+            self.end_reason = END_NO_DOTS
 
     def _move_player(self, player):
         if player.next_direction and self.is_open(_add(player.pos, player.next_direction)):
@@ -153,12 +172,11 @@ class Game:
         ghost.direction = self.rng.choice(options)
         ghost.pos = _add(ghost.pos, ghost.direction)
 
-    def _collided(self, old_players, old_ghosts):
-        for player, old_player in zip(self.players, old_players):
-            for ghost, old_ghost in zip(self.ghosts, old_ghosts):
-                if ghost.pos == player.pos:
-                    return True
-                # Swapped tiles in the same step: they passed through each other.
-                if ghost.pos == old_player and old_ghost == player.pos:
-                    return True
+    def _caught(self, player, old_pos, old_ghosts):
+        for ghost, old_ghost in zip(self.ghosts, old_ghosts):
+            if ghost.pos == player.pos:
+                return True
+            # Swapped tiles in the same step: they passed through each other.
+            if ghost.pos == old_pos and old_ghost == player.pos:
+                return True
         return False

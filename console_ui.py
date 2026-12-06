@@ -71,6 +71,24 @@ def handle_key(game, key):
     return False
 
 
+def status_text(game):
+    parts = []
+    for n, p in enumerate(game.players, start=1):
+        parts.append(f"P{n}: {p.dots_eaten} {'OUT' if p.out else p.color}")
+    return "  ".join(parts)
+
+
+def end_screen_lines(game):
+    lines = ["GAME OVER", game.end_reason, ""]
+    for n, p in enumerate(game.players, start=1):
+        lines.append(f"P{n}: {p.dots_eaten} dots{' (OUT)' if p.out else ''}")
+    lines.append("")
+    win = game.winner
+    lines.append("Tie!" if win is None else f"Winner: P{win + 1}")
+    lines += ["", "Press Q to quit"]
+    return lines
+
+
 def _draw(stdscr, game, color_attrs):
     stdscr.erase()
     rows, cols = stdscr.getmaxyx()
@@ -83,10 +101,13 @@ def _draw(stdscr, game, color_attrs):
         stdscr.refresh()
         return False
 
-    status = "  ".join(
-        f"P{n}: {p.dots_eaten} {p.color}" for n, p in enumerate(game.players, start=1)
-    )
-    _put(stdscr, 0, 0, status[: cols - 1])
+    if game.over:
+        for i, text in enumerate(end_screen_lines(game)):
+            _put(stdscr, i, 0, text[: cols - 1])
+        stdscr.refresh()
+        return True
+
+    _put(stdscr, 0, 0, status_text(game)[: cols - 1])
     ghost_cells = {g.pos for g in game.ghosts}
     for r in range(game.height):
         line = []
@@ -103,14 +124,12 @@ def _draw(stdscr, game, color_attrs):
         _put(stdscr, r + 1, 0, "".join(line))
     # Draw player 1 last so it is on top when both share a tile.
     for n, player in reversed(list(enumerate(game.players, start=1))):
+        if player.out:
+            continue
         pr, pc = player.pos
         _put(stdscr, pr + 1, pc, str(n), color_attrs.get(player.color, 0))
 
-    if game.over:
-        msg = "You win!" if game.won else "Game over!"
-        _put(stdscr, game.height + 1, 0, f"{msg} Press Q to quit."[: cols - 1])
-    else:
-        _put(stdscr, game.height + 1, 0, "P1: arrows  P2: WASD  Q: quit"[: cols - 1])
+    _put(stdscr, game.height + 1, 0, "P1: arrows  P2: WASD  Q: quit"[: cols - 1])
     stdscr.refresh()
     return True
 

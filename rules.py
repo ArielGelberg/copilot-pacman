@@ -20,3 +20,10 @@ def is_prime(n):
 def should_change_color(count):
     """True when the dots-eaten count has just reached a prime number."""
     return is_prime(count)
+
+
+def winner(scores):
+    """Index of the single highest score, or None if the top score is tied."""
+    best = max(scores)
+    leaders = [i for i, score in enumerate(scores) if score == best]
+    return leaders[0] if len(leaders) == 1 else None

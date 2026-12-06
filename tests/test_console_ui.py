@@ -1,7 +1,7 @@
 import curses
 import unittest
 
-from console_ui import handle_key
+from console_ui import end_screen_lines, handle_key, status_text
 from game import Game
 
 TWO_ROWS = ["######", "#1...#", "######", "#2...#", "######"]
@@ -37,9 +37,39 @@ class TestHandleKey(unittest.TestCase):
         self.assertEqual(end[0], (start[0][0], start[0][1] + 1))
         self.assertEqual(end[1], start[1])
 
+    def test_keys_of_out_player_are_ignored(self):
+        game = Game(TWO_ROWS)
+        game.players[1].out = True
+        handle_key(game, "d")
+        self.assertIsNone(game.players[1].next_direction)
+
     def test_q_quits(self):
         self.assertTrue(handle_key(Game(TWO_ROWS), "q"))
         self.assertFalse(handle_key(Game(TWO_ROWS), "d"))
+
+
+class TestScreens(unittest.TestCase):
+    def test_status_shows_out_with_counter(self):
+        game = Game(TWO_ROWS)
+        game.players[0].dots_eaten = 4
+        game.players[0].out = True
+        self.assertEqual(status_text(game), "P1: 4 OUT  P2: 0 green")
+
+    def test_end_screen_shows_reason_scores_and_winner(self):
+        game = Game(TWO_ROWS)
+        game.players[0].dots_eaten = 2
+        game.players[1].dots_eaten = 5
+        game.over, game.end_reason = True, "All dots eaten"
+        lines = end_screen_lines(game)
+        self.assertIn("All dots eaten", lines)
+        self.assertIn("P1: 2 dots", lines)
+        self.assertIn("P2: 5 dots", lines)
+        self.assertIn("Winner: P2", lines)
+
+    def test_end_screen_shows_tie(self):
+        game = Game(TWO_ROWS)
+        game.over, game.end_reason = True, "All players out"
+        self.assertIn("Tie!", end_screen_lines(game))
 
 
 if __name__ == "__main__":
