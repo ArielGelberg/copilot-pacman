@@ -2,6 +2,8 @@
 
 import random
 
+from rules import PACMAN_COLORS, should_change_color
+
 # Legend: '#' wall, '.' dot, 'P' Pacman start, 'G' ghost start (no dots on start tiles).
 MAZE = [
     "#####################",
@@ -73,11 +75,16 @@ class Game:
         self.direction = None
         self.next_direction = None
         self.dots_eaten = 0
+        self.color_index = 0
         self.frame = 0
         self.ghost_move_every = ghost_move_every
         self.rng = random.Random(seed)
         self.over = False
         self.won = False
+
+    @property
+    def pacman_color(self):
+        return PACMAN_COLORS[self.color_index]
 
     def is_open(self, pos):
         r, c = pos
@@ -119,6 +126,8 @@ class Game:
         if self.pacman in self.dots:
             self.dots.remove(self.pacman)
             self.dots_eaten += 1
+            if should_change_color(self.dots_eaten):
+                self.color_index = (self.color_index + 1) % len(PACMAN_COLORS)
 
     def _move_ghost(self, ghost):
         options = [d for d in DIRECTIONS if self.is_open(_add(ghost.pos, d))]
