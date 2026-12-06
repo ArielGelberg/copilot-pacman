@@ -79,26 +79,25 @@ class TestGame(unittest.TestCase):
             b.step()
         self.assertEqual([g.pos for g in a.ghosts], [g.pos for g in b.ghosts])
 
-    def test_color_changes_exactly_twice_after_ten_dots(self):
-        game = Game(["##############", "#P...........#", "##############"])
+    def test_color_changes_five_times_after_twelve_dots(self):
+        game = Game(["################", "#P.............#", "################"])
         self.assertEqual(game.pacman_color, "yellow")
         game.set_direction(RIGHT)
-        changes = 0
-        while game.dots_eaten < 10:
+        changed_at = []
+        while game.dots_eaten < 12:
             before = game.pacman_color
             game.step()
             if game.pacman_color != before:
-                changes += 1
-        # Extra frames (including standing still at 10) must not change it again.
-        game.walls.add((1, 12))
+                changed_at.append(game.dots_eaten)
+        # Standing still at 12 must not change it again.
+        game.walls.add((1, 14))
         for _ in range(3):
             before = game.pacman_color
             game.step()
             if game.pacman_color != before:
-                changes += 1
-        self.assertEqual(game.dots_eaten, 10)
-        self.assertEqual(changes, 2)
-        self.assertNotEqual(game.pacman_color, "yellow")
+                changed_at.append(game.dots_eaten)
+        self.assertEqual(game.dots_eaten, 12)
+        self.assertEqual(changed_at, [2, 3, 5, 7, 11])
 
     def test_default_maze_setup(self):
         game = Game()

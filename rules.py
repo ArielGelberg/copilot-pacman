@@ -4,6 +4,18 @@
 PACMAN_COLORS = ("yellow", "cyan", "magenta", "green")
 
 
+def is_prime(n):
+    """True if n is a prime number. Checks divisors up to and including sqrt(n)."""
+    if n < 2:
+        return False
+    divisor = 2
+    while divisor * divisor <= n:
+        if n % divisor == 0:
+            return False
+        divisor += 1
+    return True
+
+
 def should_change_color(count):
-    """True when the dots-eaten count has just reached a positive multiple of 5."""
-    return count > 0 and count % 5 == 0
+    """True when the dots-eaten count has just reached a prime number."""
+    return is_prime(count)
