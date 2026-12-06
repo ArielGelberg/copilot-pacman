@@ -1,8 +1,11 @@
 """Tkinter front end: Canvas drawing and keyboard input."""
 
+import os
 import tkinter as tk
+from tkinter import messagebox
 
-from game import DOWN, END_ALL_OUT, LEFT, RIGHT, UP, Game
+from game import DOWN, LEFT, RIGHT, UP, Game
+from save_load import DEFAULT_SAVE_PATH, SaveError, load_game, save_game
 
 FPS = 8
 FRAME_MS = 1000 // FPS
@@ -11,6 +14,7 @@ BACKGROUND = "black"
 WALL_COLOR = "#2848d8"
 DOT_COLOR = "white"
 GHOST_COLORS = ("red", "pink", "orange")
+MESSAGE_MS = 2500
 
 # Player 1 uses arrow keysyms. Player 2 uses event.char, so Caps Lock and the
 # Hebrew layout (' ש ד ג on the W A S D keys) work too.
@@ -26,16 +30,23 @@ for _chars, _direction in (("wW'", UP), ("aAש", LEFT), ("sSד", DOWN), ("dDג",
         CHAR_BINDINGS[_ch] = (1, _direction)
 
 
+# K saves, L loads; also with Caps Lock and on the Hebrew layout (same keys type ל and ך).
+SAVE_CHARS = ("k", "K", "ל")
+LOAD_CHARS = ("l", "L", "ך")
+
+
 def key_binding(keysym, char):
     """Map a Tk key event (keysym, char) to (player index, direction), or None."""
     return KEYSYM_BINDINGS.get(keysym) or CHAR_BINDINGS.get(char)
 
 
 class PacmanApp:
-    def __init__(self, root, seed=None):
+    def __init__(self, root, seed=None, save_path=DEFAULT_SAVE_PATH, ask_resume=True):
         self.root = root
         self.seed = seed
+        self.save_path = save_path
         self.after_id = None
+        self.message_after_id = None
         root.title("Pacman")
         root.configure(bg=BACKGROUND)
 
@@ -44,17 +55,34 @@ class PacmanApp:
         )
         self.status.pack(fill="x", padx=8, pady=4)
         self.canvas = tk.Canvas(root, bg=BACKGROUND, highlightthickness=0)
-        self.canvas.pack(padx=8, pady=(0, 8))
+        self.canvas.pack(padx=8)
+        bottom = tk.Frame(root, bg=BACKGROUND)
+        bottom.pack(fill="x", padx=8, pady=8)
+        tk.Button(bottom, text="Save (K)", command=self.save).pack(side="left")
+        tk.Button(bottom, text="Load (L)", command=self.load).pack(side="left", padx=6)
+        self.message = tk.Label(
+            bottom, bg=BACKGROUND, fg="white", anchor="w", justify="left", wraplength=400
+        )
+        self.message.pack(side="left", fill="x", expand=True, padx=6)
         self.new_game_button = tk.Button(root, text="New Game", command=self.new_game)
 
         root.bind("<KeyPress>", self.on_key)
-        self.new_game()
+        if ask_resume and os.path.exists(self.save_path) and messagebox.askyesno(
+            "Pacman", "A saved game was found. Continue the saved game?", parent=root
+        ):
+            self.load()
+        else:
+            self.new_game()
 
     def new_game(self):
+        self.set_game(Game(seed=self.seed))
+
+    def set_game(self, game):
         if self.after_id is not None:
             self.root.after_cancel(self.after_id)
+            self.after_id = None
         self.new_game_button.place_forget()
-        self.game = Game(seed=self.seed)
+        self.game = game
         self.canvas.config(width=self.game.width * CELL, height=self.game.height * CELL)
         self.canvas.delete("all")
         for r, c in self.game.walls:
@@ -63,9 +91,42 @@ class PacmanApp:
                 fill=WALL_COLOR, outline=WALL_COLOR,
             )
         self.draw()
-        self.after_id = self.root.after(FRAME_MS, self.tick)
+        if game.over:
+            self.show_end_screen()
+        else:
+            self.after_id = self.root.after(FRAME_MS, self.tick)
+
+    def show_message(self, text, ms=MESSAGE_MS):
+        if self.message_after_id is not None:
+            self.root.after_cancel(self.message_after_id)
+        self.message.config(text=text)
+        self.message_after_id = self.root.after(ms, lambda: self.message.config(text=""))
+
+    def save(self):
+        try:
+            save_game(self.game, self.save_path)
+        except SaveError as e:
+            self.show_message(str(e), ms=MESSAGE_MS * 3)
+        else:
+            self.show_message("Game saved.")
+
+    def load(self):
+        try:
+            game = load_game(self.save_path)
+        except SaveError as e:
+            self.new_game()
+            self.show_message(f"{e} Starting a new game.", ms=MESSAGE_MS * 3)
+        else:
+            self.set_game(game)
+            self.show_message("Game loaded.")
 
     def on_key(self, event):
+        if event.char in SAVE_CHARS:
+            self.save()
+            return
+        if event.char in LOAD_CHARS:
+            self.load()
+            return
         binding = key_binding(event.keysym, event.char)
         if binding is None:
             return

@@ -17,3 +17,7 @@ htmlcov/
 .vscode/
 .idea/
 .DS_Store
+
+# Saved game
+savegame.json
+.savegame-*.tmp

@@ -48,6 +48,39 @@ def _reverse(direction):
     return (-direction[0], -direction[1])
 
 
+def _to_list(value):
+    """Tuples (possibly nested) to lists for JSON; None stays None."""
+    if isinstance(value, tuple):
+        return [_to_list(v) for v in value]
+    return value
+
+
+def _to_tuple(value):
+    if isinstance(value, list):
+        return tuple(_to_tuple(v) for v in value)
+    return value
+
+
+def _pos(value):
+    r, c = value
+    return (int(r), int(c))
+
+
+def _direction(value):
+    if value is None:
+        return None
+    direction = _pos(value)
+    if direction not in DIRECTIONS:
+        raise ValueError(f"invalid direction {value!r}")
+    return direction
+
+
+def _bool(value):
+    if not isinstance(value, bool):
+        raise ValueError(f"expected true/false, got {value!r}")
+    return value
+
+
 class Player:
     def __init__(self, pos, color):
         self.pos = pos
@@ -106,6 +139,83 @@ class Game:
     def is_open(self, pos):
         r, c = pos
         return 0 <= r < self.height and 0 <= c < self.width and pos not in self.walls
+
+    SAVE_VERSION = 1
+
+    def to_dict(self):
+        """Full game state as JSON-friendly data (lists, numbers, strings, None)."""
+        return {
+            "version": self.SAVE_VERSION,
+            "height": self.height,
+            "width": self.width,
+            "walls": sorted([list(p) for p in self.walls]),
+            "dots": sorted([list(p) for p in self.dots]),
+            "players": [
+                {
+                    "pos": list(p.pos),
+                    "direction": _to_list(p.direction),
+                    "next_direction": _to_list(p.next_direction),
+                    "dots_eaten": p.dots_eaten,
+                    "color": p.color,
+                    "color_index": p.color_index,
+                    "out": p.out,
+                }
+                for p in self.players
+            ],
+            "ghosts": [
+                {"pos": list(g.pos), "direction": _to_list(g.direction)}
+                for g in self.ghosts
+            ],
+            "frame": self.frame,
+            "ghost_move_every": self.ghost_move_every,
+            "over": self.over,
+            "end_reason": self.end_reason,
+            # Ghost randomness, so play continues exactly as it would have.
+            "rng_state": _to_list(self.rng.getstate()),
+        }
+
+    @classmethod
+    def from_dict(cls, data):
+        """Rebuild a game from to_dict() output. Raises ValueError if the data is invalid."""
+        try:
+            if data["version"] != cls.SAVE_VERSION:
+                raise ValueError(f"unsupported save version {data['version']!r}")
+            game = cls.__new__(cls)
+            game.height = int(data["height"])
+            game.width = int(data["width"])
+            game.walls = {_pos(p) for p in data["walls"]}
+            game.dots = {_pos(p) for p in data["dots"]}
+            game.players = []
+            for item in data["players"]:
+                index = int(item["color_index"])
+                if not 0 <= index < len(PACMAN_COLORS) or PACMAN_COLORS[index] != item["color"]:
+                    raise ValueError(f"color {item['color']!r} does not match index {index}")
+                player = Player(_pos(item["pos"]), PACMAN_COLORS[index])
+                player.direction = _direction(item["direction"])
+                player.next_direction = _direction(item["next_direction"])
+                player.dots_eaten = int(item["dots_eaten"])
+                player.out = _bool(item["out"])
+                game.players.append(player)
+            if not game.players:
+                raise ValueError("save has no players")
+            game.ghosts = []
+            for item in data["ghosts"]:
+                ghost = Ghost(_pos(item["pos"]))
+                ghost.direction = _direction(item["direction"])
+                game.ghosts.append(ghost)
+            game.frame = int(data["frame"])
+            game.ghost_move_every = int(data["ghost_move_every"])
+            if game.ghost_move_every < 1:
+                raise ValueError("ghost_move_every must be at least 1")
+            game.over = _bool(data["over"])
+            game.end_reason = data["end_reason"]
+            if game.end_reason not in (None, END_ALL_OUT, END_NO_DOTS):
+                raise ValueError(f"unknown end reason {game.end_reason!r}")
+            game.rng = random.Random()
+            game.rng.setstate(_to_tuple(data["rng_state"]))
+        except (KeyError, TypeError, IndexError) as e:
+            raise ValueError(f"invalid save data: {e!r}") from e
+        return game
 
     def set_direction(self, player_index, direction):
         """Request a direction; it is applied as soon as it is not blocked."""
