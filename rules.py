@@ -2,6 +2,7 @@
 
 # Pacman color cycle, by name; the UI maps names to real colors.
 PACMAN_COLORS = ("yellow", "cyan", "magenta", "green")
+PLAYER_START_COLORS = ("yellow", "green")  # P1, P2
 
 
 def is_prime(n):

@@ -2,9 +2,9 @@
 
 import random
 
-from rules import PACMAN_COLORS, should_change_color
+from rules import PACMAN_COLORS, PLAYER_START_COLORS, should_change_color
 
-# Legend: '#' wall, '.' dot, 'P' Pacman start, 'G' ghost start (no dots on start tiles).
+# Legend: '#' wall, '.' dot, '1'/'2' player starts, 'G' ghost start (no dots on start tiles).
 MAZE = [
     "#####################",
     "#.......#...#.......#",
@@ -17,7 +17,7 @@ MAZE = [
     "#.#####.#.#.#.#####.#",
     "#.......#...#.......#",
     "#.###.###.#.###.###.#",
-    "#...#.....P.....#...#",
+    "#...#.....1.....#...#",
     "###.#.###.#.###.#.###",
     "#.....#...#...#.....#",
     "#.###.#.#####.#.###.#",
@@ -25,7 +25,7 @@ MAZE = [
     "#.#.#####.#.#####.#.#",
     "#.#.......#.......#.#",
     "#.#.#####.#.#####.#.#",
-    "#...................#",
+    "#.........2.........#",
     "#####################",
 ]
 
@@ -45,6 +45,24 @@ def _reverse(direction):
     return (-direction[0], -direction[1])
 
 
+class Player:
+    def __init__(self, pos, color):
+        self.pos = pos
+        self.direction = None
+        self.next_direction = None
+        self.dots_eaten = 0
+        self.color_index = PACMAN_COLORS.index(color)
+
+    @property
+    def color(self):
+        return PACMAN_COLORS[self.color_index]
+
+    def eat_dot(self):
+        self.dots_eaten += 1
+        if should_change_color(self.dots_eaten):
+            self.color_index = (self.color_index + 1) % len(PACMAN_COLORS)
+
+
 class Ghost:
     def __init__(self, pos):
         self.pos = pos
@@ -58,41 +76,36 @@ class Game:
         self.width = max(len(row) for row in maze)
         self.walls = set()
         self.dots = set()
-        self.pacman = None
         self.ghosts = []
+        starts = {}
         for r, row in enumerate(maze):
             for c, ch in enumerate(row):
                 if ch == WALL:
                     self.walls.add((r, c))
                 elif ch == ".":
                     self.dots.add((r, c))
-                elif ch == "P":
-                    self.pacman = (r, c)
+                elif ch in "12":
+                    starts[int(ch)] = (r, c)
                 elif ch == "G":
                     self.ghosts.append(Ghost((r, c)))
-        if self.pacman is None:
-            raise ValueError("maze has no Pacman start 'P'")
-        self.direction = None
-        self.next_direction = None
-        self.dots_eaten = 0
-        self.color_index = 0
+        if 1 not in starts:
+            raise ValueError("maze has no player 1 start '1'")
+        self.players = [
+            Player(starts[n], PLAYER_START_COLORS[n - 1]) for n in sorted(starts)
+        ]
         self.frame = 0
         self.ghost_move_every = ghost_move_every
         self.rng = random.Random(seed)
         self.over = False
         self.won = False
 
-    @property
-    def pacman_color(self):
-        return PACMAN_COLORS[self.color_index]
-
     def is_open(self, pos):
         r, c = pos
         return 0 <= r < self.height and 0 <= c < self.width and pos not in self.walls
 
-    def set_direction(self, direction):
+    def set_direction(self, player_index, direction):
         """Request a direction; it is applied as soon as it is not blocked."""
-        self.next_direction = direction
+        self.players[player_index].next_direction = direction
 
     def step(self):
         """Advance the game by one frame."""
@@ -100,15 +113,21 @@ class Game:
             return
         self.frame += 1
 
-        old_pacman = self.pacman
-        self._move_pacman()
+        old_players = [p.pos for p in self.players]
+        for player in self.players:
+            self._move_player(player)
+        # Dots are awarded in player order, so on a tie player 1 gets the dot.
+        for player in self.players:
+            if player.pos in self.dots:
+                self.dots.remove(player.pos)
+                player.eat_dot()
 
         old_ghosts = [g.pos for g in self.ghosts]
         if self.frame % self.ghost_move_every == 0:
             for ghost in self.ghosts:
                 self._move_ghost(ghost)
 
-        if self._collided(old_pacman, old_ghosts):
+        if self._collided(old_players, old_ghosts):
             self.over = True
             self.won = False
             return
@@ -117,17 +136,12 @@ class Game:
             self.over = True
             self.won = True
 
-    def _move_pacman(self):
-        if self.next_direction and self.is_open(_add(self.pacman, self.next_direction)):
-            self.direction = self.next_direction
-            self.next_direction = None
-        if self.direction and self.is_open(_add(self.pacman, self.direction)):
-            self.pacman = _add(self.pacman, self.direction)
-        if self.pacman in self.dots:
-            self.dots.remove(self.pacman)
-            self.dots_eaten += 1
-            if should_change_color(self.dots_eaten):
-                self.color_index = (self.color_index + 1) % len(PACMAN_COLORS)
+    def _move_player(self, player):
+        if player.next_direction and self.is_open(_add(player.pos, player.next_direction)):
+            player.direction = player.next_direction
+            player.next_direction = None
+        if player.direction and self.is_open(_add(player.pos, player.direction)):
+            player.pos = _add(player.pos, player.direction)
 
     def _move_ghost(self, ghost):
         options = [d for d in DIRECTIONS if self.is_open(_add(ghost.pos, d))]
@@ -139,11 +153,12 @@ class Game:
         ghost.direction = self.rng.choice(options)
         ghost.pos = _add(ghost.pos, ghost.direction)
 
-    def _collided(self, old_pacman, old_ghosts):
-        for ghost, old_pos in zip(self.ghosts, old_ghosts):
-            if ghost.pos == self.pacman:
-                return True
-            # Swapped tiles in the same step: they passed through each other.
-            if ghost.pos == old_pacman and old_pos == self.pacman:
-                return True
+    def _collided(self, old_players, old_ghosts):
+        for player, old_player in zip(self.players, old_players):
+            for ghost, old_ghost in zip(self.ghosts, old_ghosts):
+                if ghost.pos == player.pos:
+                    return True
+                # Swapped tiles in the same step: they passed through each other.
+                if ghost.pos == old_player and old_ghost == player.pos:
+                    return True
         return False

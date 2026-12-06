@@ -9,12 +9,19 @@ from rules import PACMAN_COLORS
 FPS = 8
 FRAME_TIME = 1.0 / FPS
 
-KEY_DIRECTIONS = {
-    curses.KEY_UP: UP,
-    curses.KEY_DOWN: DOWN,
-    curses.KEY_LEFT: LEFT,
-    curses.KEY_RIGHT: RIGHT,
+# key -> (player index, direction). get_wch returns int for special keys, str for characters.
+# Player 2 also accepts Caps Lock letters and the Hebrew characters on the same keys.
+KEY_BINDINGS = {
+    curses.KEY_UP: (0, UP),
+    curses.KEY_DOWN: (0, DOWN),
+    curses.KEY_LEFT: (0, LEFT),
+    curses.KEY_RIGHT: (0, RIGHT),
 }
+for _chars, _direction in (("wW'", UP), ("aAש", LEFT), ("sSד", DOWN), ("dDג", RIGHT)):
+    for _ch in _chars:
+        KEY_BINDINGS[_ch] = (1, _direction)
+
+QUIT_KEYS = ("q", "Q")
 
 STATUS_LINES = 2  # score line above the maze, message line below it
 
@@ -52,6 +59,18 @@ def _put(stdscr, y, x, text, attr=0):
         pass
 
 
+def handle_key(game, key):
+    """Apply one key from get_wch to the game. Returns True if the key means quit."""
+    if key in QUIT_KEYS:
+        return True
+    binding = KEY_BINDINGS.get(key)
+    if binding is not None:
+        player_index, direction = binding
+        if player_index < len(game.players):
+            game.set_direction(player_index, direction)
+    return False
+
+
 def _draw(stdscr, game, color_attrs):
     stdscr.erase()
     rows, cols = stdscr.getmaxyx()
@@ -64,16 +83,16 @@ def _draw(stdscr, game, color_attrs):
         stdscr.refresh()
         return False
 
-    status = f"Dots eaten: {game.dots_eaten}  Color: {game.pacman_color}"
+    status = "  ".join(
+        f"P{n}: {p.dots_eaten} {p.color}" for n, p in enumerate(game.players, start=1)
+    )
     _put(stdscr, 0, 0, status[: cols - 1])
     ghost_cells = {g.pos for g in game.ghosts}
     for r in range(game.height):
         line = []
         for c in range(game.width):
             pos = (r, c)
-            if pos == game.pacman:
-                line.append("C")
-            elif pos in ghost_cells:
+            if pos in ghost_cells:
                 line.append("G")
             elif pos in game.walls:
                 line.append("#")
@@ -82,14 +101,16 @@ def _draw(stdscr, game, color_attrs):
             else:
                 line.append(" ")
         _put(stdscr, r + 1, 0, "".join(line))
-    pr, pc = game.pacman
-    _put(stdscr, pr + 1, pc, "C", color_attrs.get(game.pacman_color, 0))
+    # Draw player 1 last so it is on top when both share a tile.
+    for n, player in reversed(list(enumerate(game.players, start=1))):
+        pr, pc = player.pos
+        _put(stdscr, pr + 1, pc, str(n), color_attrs.get(player.color, 0))
 
     if game.over:
         msg = "You win!" if game.won else "Game over!"
-        _put(stdscr, game.height + 1, 0, f"{msg} Press Q to quit.")
+        _put(stdscr, game.height + 1, 0, f"{msg} Press Q to quit."[: cols - 1])
     else:
-        _put(stdscr, game.height + 1, 0, "Arrows: move  Q: quit")
+        _put(stdscr, game.height + 1, 0, "P1: arrows  P2: WASD  Q: quit"[: cols - 1])
     stdscr.refresh()
     return True
 
@@ -106,15 +127,15 @@ def run(stdscr, seed=None):
 
         timeout_ms = max(0, int((next_frame - time.monotonic()) * 1000))
         stdscr.timeout(timeout_ms)
-        key = stdscr.getch()
-        while key != -1:
-            if key in (ord("q"), ord("Q")):
+        # Read every pending key so one player's input never swallows the other's.
+        while True:
+            try:
+                key = stdscr.get_wch()
+            except curses.error:
+                break
+            if handle_key(game, key):
                 return
-            if key in KEY_DIRECTIONS:
-                game.set_direction(KEY_DIRECTIONS[key])
-            # Drain any other pending keys without waiting.
             stdscr.timeout(0)
-            key = stdscr.getch()
 
         now = time.monotonic()
         if now >= next_frame:
